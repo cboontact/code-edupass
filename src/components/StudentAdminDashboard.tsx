@@ -73,6 +73,8 @@ function numericSort(a: string, b: string) {
 
 export function StudentAdminDashboard() {
   const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const exportLock = useRef(false);
   const [deleting, setDeleting] = useState<Row | null>(null);
   const [data, setData] = useState<Payload | null>(null);
   const [q, setQ] = useState("");
@@ -134,6 +136,33 @@ export function StudentAdminDashboard() {
   const lastPage = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const hasFilters = Boolean(query || grade || room || status);
   const selectedRooms = (data?.rooms ?? []).filter((item) => item.grade === selectedGrade);
+
+  async function exportExcel() {
+    if (exportLock.current) return;
+    exportLock.current = true;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ q: query, grade, room, status });
+      const response = await fetch(`/api/admin/students/export?${params}`);
+      if (!response.ok) {
+        const result = await readJson(response);
+        throw new Error(result?.error?.message ?? "ส่งออกไม่สำเร็จ");
+      }
+      const blob = await response.blob();
+      const encodedName = response.headers.get("Content-Disposition")?.split("filename*=UTF-8''")[1];
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = encodedName ? decodeURIComponent(encodedName) : "EduPass-students.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("success", "ส่งออก Excel เรียบร้อยแล้ว");
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "ส่งออกไม่สำเร็จ กรุณาลองใหม่");
+    } finally { exportLock.current = false; setExporting(false); }
+  }
 
   function filterByRoom(item: RoomSummary) {
     setGrade(item.grade);
@@ -251,6 +280,10 @@ export function StudentAdminDashboard() {
           </label>
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-600">ส่งออกครบทุกหน้า · {grade ? `ม.${grade}` : "ทุกระดับชั้น"}{room ? ` ห้อง ${room}` : ""} · {status === "submitted" ? "ส่งแล้ว" : status === "pending" ? "ยังไม่ส่ง" : "ทุกสถานะ"}</p>
+          <Button variant="secondary" icon="file-excel" loading={exporting} loadingText="กำลังส่งออก…" disabled={loading || q !== query || !!error} onClick={exportExcel}>Export Excel</Button>
+        </div>
         <div className="mt-4" aria-busy={loading}>
           {loading && !data ? (
             <div className="space-y-2"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>
